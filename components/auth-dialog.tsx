@@ -15,8 +15,10 @@ declare global {
         id?: {
           initialize: (config: {
             client_id: string
+            ux_mode?: "popup" | "redirect"
+            login_uri?: string
             nonce?: string
-            callback: (response: { credential: string }) => void
+            callback?: (response: { credential: string }) => void
           }) => void
           renderButton: (
             parent: HTMLElement,
@@ -35,25 +37,6 @@ declare global {
 }
 
 const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID
-
-async function generateNoncePair(): Promise<{
-  nonce: string
-  hashedNonce: string
-}> {
-  const bytes = new Uint8Array(32)
-  crypto.getRandomValues(bytes)
-  const nonce = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(
-    ""
-  )
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(nonce)
-  )
-  const hashedNonce = Array.from(new Uint8Array(digest), (b) =>
-    b.toString(16).padStart(2, "0")
-  ).join("")
-  return { nonce, hashedNonce }
-}
 
 function loadGoogleGsiScript(): Promise<void> {
   if (typeof window === "undefined") return Promise.resolve()
@@ -135,7 +118,6 @@ export function AuthDialog({
     userEmail,
     supabaseConfigured,
     signInWithGoogle,
-    signInWithGoogleIdToken,
     signInWithEmail,
     signUpWithEmail,
     signOut,
@@ -166,24 +148,16 @@ export function AuthDialog({
         const el = googleBtnRef.current
         if (!gsi || !el) return
 
-        const { nonce, hashedNonce } = await generateNoncePair()
-        if (cancelled) return
+        const isHttps = window.location.protocol === "https:"
+        const targetPath = nextPath || "/programs"
+        document.cookie = isHttps
+          ? `iron_sheet_auth_next=${encodeURIComponent(targetPath)}; path=/; max-age=600; SameSite=None; Secure`
+          : `iron_sheet_auth_next=${encodeURIComponent(targetPath)}; path=/; max-age=600; SameSite=Lax`
 
         gsi.initialize({
           client_id: googleClientId,
-          nonce: hashedNonce,
-          callback: async (resp) => {
-            setError(null)
-            setSubmitting(true)
-            const res = await signInWithGoogleIdToken(resp.credential, nonce)
-            setSubmitting(false)
-            if (res.error) {
-              setError(res.error)
-              return
-            }
-            onOpenChange(false)
-            onSignedIn?.()
-          },
+          ux_mode: "redirect",
+          login_uri: `${window.location.origin}/auth/google`,
         })
 
         el.innerHTML = ""
@@ -216,9 +190,7 @@ export function AuthDialog({
     mode,
     supabaseConfigured,
     resolvedTheme,
-    signInWithGoogleIdToken,
-    onOpenChange,
-    onSignedIn,
+    nextPath,
   ])
 
   const handleGoogle = async () => {
