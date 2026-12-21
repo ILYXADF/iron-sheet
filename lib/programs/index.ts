@@ -1,4 +1,6 @@
+import { BODYBUILDING_PROGRAMS } from "./bodybuilding"
 import { POWERLIFTING_PROGRAMS } from "./powerlifting"
+import { STREETLIFTING_PROGRAMS } from "./streetlifting"
 import { WEIGHTLIFTING_PROGRAMS } from "./weightlifting"
 import type { Discipline, TrainingProgram } from "./types"
 
@@ -7,6 +9,8 @@ export * from "./types"
 export const ALL_PROGRAMS: TrainingProgram[] = [
   ...WEIGHTLIFTING_PROGRAMS,
   ...POWERLIFTING_PROGRAMS,
+  ...STREETLIFTING_PROGRAMS,
+  ...BODYBUILDING_PROGRAMS,
 ]
 
 export function getProgramsByDiscipline(
