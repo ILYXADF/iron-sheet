@@ -67,6 +67,10 @@ interface TrainingContextValue {
   deleteProgramRun: (id: string) => void
   enterAsGuest: () => void
   signInWithGoogle: (nextPath?: string) => Promise<{ error: string | null }>
+  signInWithGoogleIdToken: (
+    token: string,
+    nonce: string
+  ) => Promise<{ error: string | null }>
   signInWithEmail: (
     email: string,
     password: string
@@ -550,6 +554,26 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     return { error: error?.message ?? null }
   }, [])
 
+  const signInWithGoogleIdToken = React.useCallback(
+    async (token: string, nonce: string) => {
+      guestOverrideRef.current = false
+      const supabase = createBrowserSupabaseClient()
+      if (!supabase) {
+        return { error: "Supabase is not configured yet." }
+      }
+      const { data, error } = await supabase.auth.signInWithIdToken({
+        provider: "google",
+        token,
+        nonce,
+      })
+      if (!error && data.user) {
+        await syncAuthenticatedUser(data.user.id, data.user.email ?? null)
+      }
+      return { error: error?.message ?? null }
+    },
+    [syncAuthenticatedUser]
+  )
+
   const signInWithEmail = React.useCallback(
     async (email: string, password: string) => {
       guestOverrideRef.current = false
@@ -612,6 +636,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     deleteProgramRun,
     enterAsGuest,
     signInWithGoogle,
+    signInWithGoogleIdToken,
     signInWithEmail,
     signUpWithEmail,
     signOut,

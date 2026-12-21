@@ -2,10 +2,90 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { useTheme } from "next-themes"
 import { Button } from "@/components/ui/button"
 import { Dialog } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { useTrainingStore } from "@/hooks/use-training-store"
+
+declare global {
+  interface Window {
+    google?: {
+      accounts?: {
+        id?: {
+          initialize: (config: {
+            client_id: string
+            nonce?: string
+            callback: (response: { credential: string }) => void
+          }) => void
+          renderButton: (
+            parent: HTMLElement,
+            options: {
+              theme?: "outline" | "filled_blue" | "filled_black"
+              size?: "large" | "medium" | "small"
+              shape?: "rectangular" | "pill" | "circle" | "square"
+              text?: "signin_with" | "signup_with" | "continue_with" | "signin"
+              width?: number
+            }
+          ) => void
+        }
+      }
+    }
+  }
+}
+
+const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID
+
+async function generateNoncePair(): Promise<{
+  nonce: string
+  hashedNonce: string
+}> {
+  const bytes = new Uint8Array(32)
+  crypto.getRandomValues(bytes)
+  const nonce = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(
+    ""
+  )
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(nonce)
+  )
+  const hashedNonce = Array.from(new Uint8Array(digest), (b) =>
+    b.toString(16).padStart(2, "0")
+  ).join("")
+  return { nonce, hashedNonce }
+}
+
+function loadGoogleGsiScript(): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve()
+  if (window.google?.accounts?.id) return Promise.resolve()
+
+  return new Promise((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[src="https://accounts.google.com/gsi/client"]'
+    )
+    if (existing) {
+      if (window.google?.accounts?.id) {
+        resolve()
+        return
+      }
+      existing.addEventListener("load", () => resolve(), { once: true })
+      existing.addEventListener(
+        "error",
+        () => reject(new Error("Failed to load Google Sign-In.")),
+        { once: true }
+      )
+      return
+    }
+
+    const script = document.createElement("script")
+    script.src = "https://accounts.google.com/gsi/client"
+    script.async = true
+    script.defer = true
+    script.onload = () => resolve()
+    script.onerror = () => reject(new Error("Failed to load Google Sign-In."))
+    document.head.appendChild(script)
+  })
+}
 
 interface AuthDialogProps {
   open: boolean
@@ -49,11 +129,13 @@ export function AuthDialog({
   description,
   nextPath,
 }: AuthDialogProps) {
+  const { resolvedTheme } = useTheme()
   const {
     mode,
     userEmail,
     supabaseConfigured,
     signInWithGoogle,
+    signInWithGoogleIdToken,
     signInWithEmail,
     signUpWithEmail,
     signOut,
@@ -66,6 +148,78 @@ export function AuthDialog({
   const [error, setError] = React.useState<string | null>(null)
   const [notice, setNotice] = React.useState<string | null>(null)
   const [submitting, setSubmitting] = React.useState(false)
+  const [gsiReady, setGsiReady] = React.useState(false)
+  const googleBtnRef = React.useRef<HTMLDivElement | null>(null)
+
+  React.useEffect(() => {
+    if (!open || mode === "authenticated" || !supabaseConfigured || !googleClientId) {
+      return
+    }
+
+    let cancelled = false
+
+    const initGsi = async () => {
+      try {
+        await loadGoogleGsiScript()
+        if (cancelled) return
+        const gsi = window.google?.accounts?.id
+        const el = googleBtnRef.current
+        if (!gsi || !el) return
+
+        const { nonce, hashedNonce } = await generateNoncePair()
+        if (cancelled) return
+
+        gsi.initialize({
+          client_id: googleClientId,
+          nonce: hashedNonce,
+          callback: async (resp) => {
+            setError(null)
+            setSubmitting(true)
+            const res = await signInWithGoogleIdToken(resp.credential, nonce)
+            setSubmitting(false)
+            if (res.error) {
+              setError(res.error)
+              return
+            }
+            onOpenChange(false)
+            onSignedIn?.()
+          },
+        })
+
+        el.innerHTML = ""
+        gsi.renderButton(el, {
+          theme: resolvedTheme === "dark" ? "filled_black" : "outline",
+          size: "large",
+          shape: "pill",
+          text: "continue_with",
+          width: Math.min(360, el.offsetWidth || 320),
+        })
+        if (!cancelled) {
+          setGsiReady(true)
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err instanceof Error ? err.message : "Failed to load Google Sign-In."
+          )
+        }
+      }
+    }
+
+    void initGsi()
+
+    return () => {
+      cancelled = true
+    }
+  }, [
+    open,
+    mode,
+    supabaseConfigured,
+    resolvedTheme,
+    signInWithGoogleIdToken,
+    onOpenChange,
+    onSignedIn,
+  ])
 
   const handleGoogle = async () => {
     setError(null)
@@ -171,15 +325,29 @@ export function AuthDialog({
           </div>
         ) : (
           <div className="flex flex-col gap-3">
-            <Button
-              size="lg"
-              className="w-full gap-2.5"
-              onClick={handleGoogle}
-              disabled={submitting}
-            >
-              <GoogleMark />
-              <span>Continue with Google</span>
-            </Button>
+            {googleClientId ? (
+              <>
+                <div
+                  ref={googleBtnRef}
+                  className="flex min-h-10 w-full items-center justify-center"
+                />
+                {!gsiReady && (
+                  <Button size="lg" className="w-full" disabled>
+                    Loading Google Sign-In...
+                  </Button>
+                )}
+              </>
+            ) : (
+              <Button
+                size="lg"
+                className="w-full gap-2.5"
+                onClick={handleGoogle}
+                disabled={submitting}
+              >
+                <GoogleMark />
+                <span>Continue with Google</span>
+              </Button>
+            )}
 
             {error && <p className="text-xs text-destructive">{error}</p>}
             {notice && (
