@@ -301,7 +301,8 @@ export function AuthDialog({
               <>
                 <div
                   ref={googleBtnRef}
-                  className="flex min-h-10 w-full items-center justify-center"
+                  style={{ colorScheme: "light" }}
+                  className="flex min-h-10 w-full items-center justify-center overflow-hidden rounded-full"
                 />
                 {!gsiReady && (
                   <Button size="lg" className="w-full" disabled>
