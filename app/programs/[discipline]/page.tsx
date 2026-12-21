@@ -10,27 +10,38 @@ import {
   type Discipline,
 } from "@/lib/programs"
 
+const DISCIPLINE_TITLES: Record<Discipline, string> = {
+  weightlifting: "Weightlifting",
+  powerlifting: "Powerlifting",
+  streetlifting: "Streetlifting",
+  bodybuilding: "Bodybuilding",
+}
+
 export default async function DisciplineProgramsPage({
   params,
 }: {
   params: Promise<{ discipline: string }>
 }) {
   const { discipline } = await params
-  if (discipline !== "weightlifting" && discipline !== "powerlifting") {
+  if (
+    discipline !== "weightlifting" &&
+    discipline !== "powerlifting" &&
+    discipline !== "streetlifting" &&
+    discipline !== "bodybuilding"
+  ) {
     notFound()
   }
 
   const typedDiscipline: Discipline = discipline
   const programs = getProgramsByDiscipline(typedDiscipline)
   const categories = getCategoriesForDiscipline(typedDiscipline)
-  const title =
-    typedDiscipline === "weightlifting" ? "Weightlifting" : "Powerlifting"
+  const title = DISCIPLINE_TITLES[typedDiscipline]
 
   return (
-    <div className="min-h-dvh">
+    <div className="min-h-dvh w-full overflow-x-clip">
       <AppHeader />
 
-      <main className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-8">
+      <main className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-6 px-3 py-8 sm:px-4">
         <div className="flex flex-col gap-2">
           <Link
             href="/programs"
